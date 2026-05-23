@@ -1,0 +1,109 @@
+{
+  "name": "Daily Intelligence Briefing",
+  "description": "Runs at 07:00 weekdays. Fetches top news, summarises with AI, filters by relevance, composes briefing email.",
+  "trigger_type": "cron",
+  "cron_expression": "0 7 * * 1-5",
+  "tags": ["intelligence", "briefing", "scheduled"],
+  "graph": {
+    "nodes": [
+      {
+        "id": "cron-1",
+        "type": "cron",
+        "position": {"x": 80, "y": 200},
+        "data": {"label": "Weekday 07:00", "config": {"expression": "0 7 * * 1-5", "timezone": "Europe/London"}}
+      },
+      {
+        "id": "http-feeds",
+        "type": "http-request",
+        "position": {"x": 320, "y": 200},
+        "data": {
+          "label": "Fetch RSS Feeds",
+          "config": {
+            "urls": [
+              "https://feeds.bbci.co.uk/news/technology/rss.xml",
+              "https://techcrunch.com/feed/",
+              "https://www.technologyreview.com/feed/"
+            ],
+            "method": "GET",
+            "parseXml": true
+          }
+        }
+      },
+      {
+        "id": "summarise-1",
+        "type": "ai-summarise",
+        "position": {"x": 560, "y": 200},
+        "data": {
+          "label": "Summarise Articles",
+          "config": {
+            "inputField": "http-feeds",
+            "maxWords": 60,
+            "model": "gpt-4o-mini",
+            "perItem": true
+          }
+        }
+      },
+      {
+        "id": "classify-relevance",
+        "type": "ai-classify",
+        "position": {"x": 800, "y": 200},
+        "data": {
+          "label": "Relevance Filter",
+          "config": {
+            "categories": ["high-relevance", "medium-relevance", "low-relevance"],
+            "inputField": "summarise-1",
+            "model": "gpt-4o-mini",
+            "systemPrompt": "Classify news articles by relevance to AI, automation, enterprise software, and data engineering.",
+            "perItem": true
+          }
+        }
+      },
+      {
+        "id": "filter-1",
+        "type": "filter",
+        "position": {"x": 1040, "y": 200},
+        "data": {
+          "label": "Keep High Relevance",
+          "config": {"expression": "{{item.classify-relevance.category}} === 'high-relevance'"}
+        }
+      },
+      {
+        "id": "generate-email",
+        "type": "ai-generate",
+        "position": {"x": 1280, "y": 200},
+        "data": {
+          "label": "Compose Briefing Email",
+          "config": {
+            "model": "gpt-4o",
+            "systemPrompt": "You are an executive briefing assistant. Write a concise, professional daily intelligence briefing email from the provided article summaries.",
+            "userPrompt": "Today's date: {{$date}}\n\nArticle summaries:\n{{filter-1}}\n\nWrite the briefing email body (no subject line). Max 400 words. Use bullet points for individual items.",
+            "maxTokens": 600
+          }
+        }
+      },
+      {
+        "id": "send-briefing",
+        "type": "send-email",
+        "position": {"x": 1520, "y": 200},
+        "data": {
+          "label": "Send Briefing",
+          "config": {
+            "credentialName": "sendgrid-transactional",
+            "to": "team@company.com",
+            "subject": "Daily Intelligence Briefing — {{$date}}",
+            "body": "{{generate-email}}",
+            "isHtml": false
+          }
+        }
+      }
+    ],
+    "edges": [
+      {"id": "e1", "source": "cron-1",            "target": "http-feeds"},
+      {"id": "e2", "source": "http-feeds",         "target": "summarise-1"},
+      {"id": "e3", "source": "summarise-1",        "target": "classify-relevance"},
+      {"id": "e4", "source": "classify-relevance", "target": "filter-1"},
+      {"id": "e5", "source": "filter-1",           "target": "generate-email"},
+      {"id": "e6", "source": "generate-email",     "target": "send-briefing"}
+    ]
+  }
+}

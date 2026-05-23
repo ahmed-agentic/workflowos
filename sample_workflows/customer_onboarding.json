@@ -1,0 +1,130 @@
+{
+  "name": "Customer Onboarding Automation",
+  "description": "Triggered on new signup. Classifies customer segment, then routes to segment-specific onboarding actions.",
+  "trigger_type": "webhook",
+  "tags": ["onboarding", "crm", "automation"],
+  "graph": {
+    "nodes": [
+      {
+        "id": "trigger-1",
+        "type": "webhook",
+        "position": {"x": 80, "y": 200},
+        "data": {
+          "label": "New Signup Webhook",
+          "config": {"method": "POST"}
+        }
+      },
+      {
+        "id": "extract-1",
+        "type": "ai-extract",
+        "position": {"x": 320, "y": 200},
+        "data": {
+          "label": "Extract Customer Data",
+          "config": {
+            "inputField": "$trigger",
+            "schema": {
+              "company_name": "string",
+              "email": "string",
+              "annual_revenue_usd": "number | null",
+              "team_size": "number | null",
+              "use_case": "string",
+              "country": "string"
+            },
+            "model": "gpt-4o-mini"
+          }
+        }
+      },
+      {
+        "id": "classify-1",
+        "type": "ai-classify",
+        "position": {"x": 560, "y": 200},
+        "data": {
+          "label": "Segment Classification",
+          "config": {
+            "categories": ["Enterprise", "SMB", "Startup", "Developer"],
+            "inputField": "extract-1",
+            "model": "gpt-4o-mini",
+            "confidenceThreshold": 0.65
+          }
+        }
+      },
+      {
+        "id": "branch-1",
+        "type": "branch",
+        "position": {"x": 800, "y": 200},
+        "data": {
+          "label": "Route by Segment",
+          "config": {
+            "conditions": [
+              {"handle": "enterprise", "expression": "{{classify-1.category}} === 'Enterprise'"},
+              {"handle": "smb",        "expression": "{{classify-1.category}} === 'SMB'"},
+              {"handle": "startup",    "expression": "{{classify-1.category}} === 'Startup'"},
+              {"handle": "developer",  "expression": "{{classify-1.category}} === 'Developer'"}
+            ]
+          }
+        }
+      },
+      {
+        "id": "slack-enterprise",
+        "type": "slack-message",
+        "position": {"x": 1040, "y": 80},
+        "data": {
+          "label": "Alert Sales: Enterprise Lead",
+          "config": {
+            "credentialName": "slack-sales-channel",
+            "message": ":rotating_light: *Enterprise lead*: {{extract-1.company_name}} ({{extract-1.email}}) — {{extract-1.use_case}}. Assign AE immediately.",
+            "channel": "#enterprise-leads"
+          }
+        }
+      },
+      {
+        "id": "email-smb",
+        "type": "send-email",
+        "position": {"x": 1040, "y": 240},
+        "data": {
+          "label": "SMB Welcome Email",
+          "config": {
+            "credentialName": "sendgrid-transactional",
+            "to": "{{extract-1.email}}",
+            "templateId": "d-smb-welcome-v3",
+            "dynamicData": {
+              "company_name": "{{extract-1.company_name}}",
+              "use_case": "{{extract-1.use_case}}"
+            }
+          }
+        }
+      },
+      {
+        "id": "sheets-log",
+        "type": "google-sheets",
+        "position": {"x": 1300, "y": 200},
+        "data": {
+          "label": "Log to CRM Sheet",
+          "config": {
+            "credentialName": "google-workspace",
+            "spreadsheetId": "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms",
+            "sheetName": "Signups",
+            "action": "append",
+            "row": {
+              "timestamp": "{{$now}}",
+              "email": "{{extract-1.email}}",
+              "company": "{{extract-1.company_name}}",
+              "segment": "{{classify-1.category}}",
+              "confidence": "{{classify-1.confidence}}",
+              "country": "{{extract-1.country}}"
+            }
+          }
+        }
+      }
+    ],
+    "edges": [
+      {"id": "e1", "source": "trigger-1",       "target": "extract-1"},
+      {"id": "e2", "source": "extract-1",       "target": "classify-1"},
+      {"id": "e3", "source": "classify-1",      "target": "branch-1"},
+      {"id": "e4", "source": "branch-1",        "target": "slack-enterprise",  "sourceHandle": "enterprise"},
+      {"id": "e5", "source": "branch-1",        "target": "email-smb",         "sourceHandle": "smb"},
+      {"id": "e6", "source": "slack-enterprise","target": "sheets-log"},
+      {"id": "e7", "source": "email-smb",       "target": "sheets-log"}
+    ]
+  }
+}
